@@ -1,3 +1,6 @@
 {
-  "agentMode": ""
+  "agentMode": "",
+  "permissions": {
+    "deny": ["write_file(*)", "command(*)"]
+  }
 }

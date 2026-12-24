@@ -5,8 +5,8 @@ description: "Bridge to Google Gemini through the local Antigravity CLI (`agy`, 
 
 # Gemini sub-agent bridge (Antigravity `agy`)
 
-The old `gemini` CLI can no longer sign in with personal Google accounts. The Antigravity CLI `agy` (1.6.0 as
-of 23 Dec 2026) is installed and signed in with the user's Google AI Pro account. **Subscription only: never use or ask
+The old `gemini` CLI can no longer sign in with personal Google accounts. The Antigravity CLI `agy` (1.6.4 as
+of 24 Dec 2026) is installed and signed in with the user's Google AI Pro account. **Subscription only: never use or ask
 for a `GEMINI_API_KEY`, never enable "AI Credit Overages".** Always call through the wrapper:
 
 ```
@@ -60,12 +60,14 @@ Options: `-Model` · `-Out <file>` · `-Session <GEMINI_SESSION_ID>` · `-Includ
 ## Safety and headless behaviour (handled by the script)
 
 - `agy` 1.5.7+ starts headless `-p` runs in **Auto** mode where the account offers it (auto-approves workspace edits
-  and sandboxed commands). Read-only modes therefore pass `--settings scripts/readonly-settings.json`
-  (`"agentMode": ""` = Default mode), so any write or command is auto-denied and reported in `GEMINI_WARNING`.
-  Tested 17 Nov 2026: write attempt → `denied_actions: write_file`. This Pro account currently does not get Auto anyway; the file is defense in depth.
+  and sandboxed commands). Every run without write access therefore passes `--settings scripts/readonly-settings.json`,
+  whose deny rules (`write_file(*)`, `command(*)`) block file writes, edits and shell commands while reading and web
+  search keep working. The lane says in its answer that it was blocked; `denied_actions` stays empty.
+  Tested 24 Dec 2026 on 1.6.4: `"agentMode": ""` alone no longer stops writes, and `"toolPermission": "strict"` also blocks
+  reading. Re-test after an `agy` update: ask for a file with only this settings file and check that none appears.
 - `task`/`bulk` cannot run shell commands either (auto-denied, and the run then returns an empty answer), so the wrapper forbids
   them; the lane lists the verification commands and Claude runs them.
-- `--mode plan` is "plan and wait for approval", not read-only, so it is never used for reading.
+- `--mode plan` is "plan and wait for approval", not read-only, so it is not used; `task`/`bulk` without `-Write` get the deny rules too.
 - Read-only lanes are told not to run shell commands, not to stop for approval and not to create files.
 - Prompts go as an argument (agy ignores stdin); briefs over ~20K chars go via a temp file.
 - Citations must be canonical page URLs; Gemini sometimes emits `vertexaisearch…/grounding-api-redirect/…` links,

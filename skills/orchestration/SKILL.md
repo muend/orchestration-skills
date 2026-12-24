@@ -198,7 +198,7 @@ after the reset instead of restarting.
   built-in tool only — the image model itself can't be chosen on the ChatGPT sign-in). Watch lanes live with
   `codex/scripts/codex-watch.py` (read-only). GPT facts, limit economy and OpenAI's brief rules: `codex` skill.
 - Gemini (via Antigravity `agy`; Neon for deep work, Hydrogen for facts, Helium for execution, Carbon for the hardest;
-  deep research = neon-high, 60 min; read-only modes are pinned to Default mode via `--settings`; details in the `gemini` skill):
+  deep research = neon-high, 60 min; runs without `-Write` carry deny rules for writes and commands via `--settings`; details in the `gemini` skill):
   `pwsh -NoProfile -File "$HOME\.claude\skills\gemini\scripts\gemini.ps1" -Mode <mode> -PromptFile <f> -Lane <name>`
   (`-Pack` for a shared evidence pack).
 - Use `timeout: 600000` or `run_in_background: true`. In a fleet, stamp model/effort per lane in the spec

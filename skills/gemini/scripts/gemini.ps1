@@ -55,8 +55,8 @@ $laneModel = @{
 }
 if (-not $Model) { $Model = $laneModel[$Mode] }
 # Effort kuralı (kullanıcı, 17 Kas 2026): medium/high; xhigh yalnız gerekçeyle, max yalnız açık izinle.
-if ($Model -match '-xhigh$' -and -not $EffortReason) { Write-Output "GEMINI_STATUS=blocked"; Write-Error "xhigh için -EffortReason gerekli (effort kuralı)"; exit 3 }
-if ($Model -match '-max$' -and -not $AllowMax) { Write-Output "GEMINI_STATUS=blocked"; Write-Error "max yalnız kullanıcının açık izniyle (-AllowMax)"; exit 3 }
+if ($Model -match '-xhigh$' -and -not $EffortReason) { Write-Output "GEMINI_ERROR=xhigh için -EffortReason gerekli (effort kuralı)"; Write-Output "GEMINI_STATUS=blocked"; exit 3 }
+if ($Model -match '-max$' -and -not $AllowMax) { Write-Output "GEMINI_ERROR=max yalnız kullanıcının açık izniyle (-AllowMax)"; Write-Output "GEMINI_STATUS=blocked"; exit 3 }
 
 $wrap = switch ($Mode) {
   'ask' { "You are consulted as a subagent by another AI assistant (Claude). Answer directly and concisely. Do not modify files." }
@@ -141,16 +141,17 @@ if ($Mode -eq 'deepresearch' -and -not $PSBoundParameters.ContainsKey('TimeoutSe
 # Okuma modlarında --mode verilmez; yazma yasağı prompt'ta. Yazma sadece task/bulk + -Write ile (accept-edits).
 $noStop = "`nIMPORTANT: Run ALL steps to completion in this single turn. Do not stop to ask for approval or review, do not create plan/artifact files, and do not write or modify any files - put everything in your final reply. Do NOT run terminal/shell commands (they are blocked in this headless run and will make you fail); use only your web search, URL-reading and file-reading tools."
 $cmdArgs = @('--output-format', 'json', '--model', $Model, '--print-timeout', "${TimeoutSec}s")
+# agy 1.5.7+: başsız -p varsayılanı Auto mod (hesap destekliyorsa çalışma alanında düzenleme + sandbox komutları onaylanır).
+# Yazmayan her koşu açık red kurallarıyla çalışır; boş agentMode tek başına yetmiyor (agy 1.6.4 dosyayı oluşturdu, 24 Ara 2026).
+$saltOkunur = @('--settings', (Join-Path $PSScriptRoot 'readonly-settings.json'))
 if ($Mode -in 'task', 'bulk') {
-  $cmdArgs += @('--mode', ($Write ? 'accept-edits' : 'plan'))
+  $cmdArgs += $Write ? @('--mode', 'accept-edits') : $saltOkunur
   # agy başsızda kabuk komutunu reddeder ve cevabı boş bırakır; doğrulama komutlarını Claude koşar.
   $full += "`nIMPORTANT: Do NOT run terminal/shell commands; they are blocked in this headless run and make it fail. Use only file tools."
   if (-not $Write) { $full += "`nIMPORTANT: Read-only run. Do not modify files; report what you would change." }
 } else {
   $full += $noStop
-  # agy 1.5.7+: başsız -p varsayılanı Auto mod (hesap destekliyorsa çalışma alanında düzenleme + sandbox komutları onaylanır).
-  # Okuma modlarını Default moda sabitle -> yazma/komut istekleri başsızda reddedilir (denied_actions).
-  $cmdArgs += @('--settings', (Join-Path $PSScriptRoot 'readonly-settings.json'))
+  $cmdArgs += $saltOkunur
 }
 $cmdArgs = @("-p=$full") + $cmdArgs
 if ($Session) { $cmdArgs += @('--conversation', $Session) }
