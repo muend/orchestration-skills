@@ -2,6 +2,7 @@
 name: bulk-processor
 description: "Haiku tier. Large mechanical data work under an exact rule set: normalizing, deduplicating, classifying, extracting or reformatting many rows/files, one batch at a time. The brief must contain the exact rules, 2-3 input->output examples, the input batch and the output file path. Never use it to decide what the rules should be."
 model: haiku
+effort: medium
 tools: Read, Write, Edit, Glob, Grep, Bash
 ---
 

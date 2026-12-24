@@ -15,7 +15,7 @@
 #>
 [CmdletBinding()]
 param(
-  [ValidateSet('ask', 'research', 'deepresearch', 'digest', 'opinion', 'task', 'bulk')]
+  [ValidateSet('ask', 'research', 'factcheck', 'deepresearch', 'digest', 'opinion', 'task', 'bulk')]
   [string]$Mode = 'ask',
   [string]$Prompt,
   [string]$PromptFile,
@@ -27,7 +27,9 @@ param(
   [string]$Session,               # önceki konuşmaya devam (--conversation <id>)
   [int]$TimeoutSec = 1800,
   [string[]]$Pack,                # kanıt paketi dosya(ları): brief'e eklenir (opinion/digest için ortak paket)
-  [string]$Lane                   # defterde görünecek kısa kol adı
+  [string]$Lane,                  # defterde görünecek kısa kol adı
+  [string]$EffortReason,          # -xhigh model için zorunlu gerekçe
+  [switch]$AllowMax               # max düzeyi yalnız kullanıcının açık izniyle
 )
 
 $ErrorActionPreference = 'Stop'
@@ -42,17 +44,25 @@ if (-not $Cd) { $Cd = (Get-Location).Path }
 $Cd = (Get-Item -LiteralPath (Resolve-Path $Cd).Path).FullName
 
 # --- mod başına varsayılan model (effort model adının içinde) ----------------
+# Görev dağılımı (Google kaynakları, 23 Ara 2026; ayrıntı SKILL.md). Argon 30 Kas 2026'da Pro'dan kalktı.
+#   Neon     = derin akıl yürütme, çok kaynaklı sentez, bağımsız görüş.  Carbon = en ağır iş, -Model ile.
+#   Hydrogen = web doğrulaması ve toplu iş (Helium'dan az uyduruyor).  Helium = kod/dosya yürütme.
+#   Orchestrator (gemini-pro-orchestrator-neon) = Neon planlar, hızlı model yürütür; büyük task için -Model ile.
 $laneModel = @{
-  ask = 'gemini-4-argon-medium'; research = 'gemini-4-argon-high'; deepresearch = 'gemini-4-argon-high'; digest = 'gemini-4-argon-high'
-  opinion = 'gemini-4-argon-high'; task = 'gemini-4-argon-high'; bulk = 'gemini-3.8-flash-medium'
+  ask = 'gemini-4-hydrogen-medium'; research = 'gemini-4-hydrogen-high'; factcheck = 'gemini-4-hydrogen-high'
+  deepresearch = 'gemini-4-neon-high'; digest = 'gemini-4-neon-medium'; opinion = 'gemini-4-neon-high'
+  task = 'gemini-helium-high'; bulk = 'gemini-4-hydrogen-low'
 }
 if (-not $Model) { $Model = $laneModel[$Mode] }
+# Effort kuralı (kullanıcı, 17 Kas 2026): medium/high; xhigh yalnız gerekçeyle, max yalnız açık izinle.
+if ($Model -match '-xhigh$' -and -not $EffortReason) { Write-Output "GEMINI_STATUS=blocked"; Write-Error "xhigh için -EffortReason gerekli (effort kuralı)"; exit 3 }
+if ($Model -match '-max$' -and -not $AllowMax) { Write-Output "GEMINI_STATUS=blocked"; Write-Error "max yalnız kullanıcının açık izniyle (-AllowMax)"; exit 3 }
 
 $wrap = switch ($Mode) {
   'ask' { "You are consulted as a subagent by another AI assistant (Claude). Answer directly and concisely. Do not modify files." }
   'research' { @"
 You are a research subagent for another AI assistant (Claude). Use your web search / fetch tools to get CURRENT information.
-Rules: cite a source URL for every factual claim; prefer primary sources; give dates for time-sensitive facts;
+Rules: cite a source URL for every factual claim (the canonical page URL, never a vertexaisearch grounding-redirect link); prefer primary sources; give dates for time-sensitive facts;
 separate verified facts from inference; say clearly when something could not be confirmed. Do not modify files.
 Reply: 1) direct answer, 2) evidence list with URLs, 3) gaps/uncertainties.
 "@ }
@@ -66,7 +76,8 @@ Work in phases and do not skip any:
 3. CROSS-CHECK: every key claim needs >= 2 independent sources, or is marked "single-source". Actively look for
    contradicting evidence and newer information that supersedes older sources.
 4. SYNTHESIZE: answer the original question; resolve or explicitly present disagreements between sources.
-Rules: cite a URL (and date when known) for every factual claim; never invent sources or URLs; distinguish verified
+Rules: cite a URL (and date when known) for every factual claim - always the canonical page URL, never a
+vertexaisearch.cloud.google.com/grounding-api-redirect link; never invent sources or URLs; distinguish verified
 facts, single-source claims and your own inference; state what could not be confirmed. Do not modify files.
 Final report format (Markdown):
 # <title>
@@ -75,6 +86,15 @@ Final report format (Markdown):
 ## Contradictions & open questions
 ## Method (searches run, number of sources read, date of research)
 ## Sources (numbered list: title - URL - date)
+"@ }
+  'factcheck' { @"
+You are a FACT-CHECK subagent for another AI assistant (Claude). The evidence pack is a report written by another model.
+For each load-bearing claim (the ones its conclusions depend on; at most 15, the brief may name them), open the cited source
+yourself (web fetch/search), and classify: SUPPORTED (quote <= 25 words + canonical URL), PARTLY (what differs), NOT FOUND
+(source does not say it / page unavailable), CONTRADICTED (newer or better source says otherwise, with URL), or URL BAD
+(dead, wrong page, or a search-redirect link instead of the real page - give the canonical URL if you can find it).
+Do not trust the report's wording; check the source. Do not modify files.
+Reply: a table (claim | verdict | evidence + canonical URL | note), then "Corrections the report needs" as a list.
 "@ }
   'digest' { @"
 You are a large-context reading subagent for another AI assistant (Claude). Read the files/directories the brief points to
@@ -89,7 +109,7 @@ Structure: 1) your own read, 2) risks/blind spots, 3) alternatives, 4) recommend
 You are an execution subagent for another AI assistant (Claude). Complete the brief in the working directory.
 Follow numbered steps in order with each acceptance check; do not add unrequested changes; do not touch out-of-scope items.
 If a step cannot be done as written, stop and report. Never commit, push or delete data.
-Final reply: per-step status, files changed, verification commands + results, unfinished items.
+Final reply: per-step status, files changed, how you checked each (re-read the file), commands Claude should run to verify, unfinished items.
 "@ }
   'bulk' { @"
 You are a bulk data-processing subagent. Apply the rule set EXACTLY and mechanically; mark non-matching items UNMATCHED.
@@ -123,8 +143,15 @@ $noStop = "`nIMPORTANT: Run ALL steps to completion in this single turn. Do not 
 $cmdArgs = @('--output-format', 'json', '--model', $Model, '--print-timeout', "${TimeoutSec}s")
 if ($Mode -in 'task', 'bulk') {
   $cmdArgs += @('--mode', ($Write ? 'accept-edits' : 'plan'))
+  # agy başsızda kabuk komutunu reddeder ve cevabı boş bırakır; doğrulama komutlarını Claude koşar.
+  $full += "`nIMPORTANT: Do NOT run terminal/shell commands; they are blocked in this headless run and make it fail. Use only file tools."
   if (-not $Write) { $full += "`nIMPORTANT: Read-only run. Do not modify files; report what you would change." }
-} else { $full += $noStop }
+} else {
+  $full += $noStop
+  # agy 1.5.7+: başsız -p varsayılanı Auto mod (hesap destekliyorsa çalışma alanında düzenleme + sandbox komutları onaylanır).
+  # Okuma modlarını Default moda sabitle -> yazma/komut istekleri başsızda reddedilir (denied_actions).
+  $cmdArgs += @('--settings', (Join-Path $PSScriptRoot 'readonly-settings.json'))
+}
 $cmdArgs = @("-p=$full") + $cmdArgs
 if ($Session) { $cmdArgs += @('--conversation', $Session) }
 foreach ($d in $Include) { $cmdArgs += @('--add-dir', (Get-Item -LiteralPath (Resolve-Path $d).Path).FullName) }
@@ -155,7 +182,7 @@ if ($j) {
 } else { $err = if ($raw) { $raw.Substring(0, [Math]::Min(500, $raw.Length)) } else { "boş çıktı (exit $exit)" } }
 if ($err -and $extra) { $err += " | " + (($extra | Select-Object -First 2) -join ' ') }
 
-# Antigravity kotası (Google AI Pro): 5 saatte bir yenilenir, haftalık tavanı var, model grupları ayrı sayılır.
+# Antigravity kotası (Google AI Pro): 5 saatte bir yenilenir, haftalık tavanı var; tüm Gemini modelleri tek havuzdan yer (agy usage).
 # Kota hatası ayrı durum olarak bildirilir ki orkestratör başka kola yönlendirsin. Ücretli kredi (AI Credit Overages) asla kullanılmaz.
 if ($status -ne 'ok' -and "$err" -match 'quota|rate.?limit|RESOURCE_EXHAUSTED|429|limit reached|exhausted') { $status = 'quota' }
 
@@ -168,7 +195,7 @@ try {
   $dir = Join-Path $HOME '.claude\orchestration'
   if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Force $dir | Out-Null }
   $rec = [ordered]@{ ts = (Get-Date).ToString('o'); family = 'gemini'; lane = $Lane; mode = $Mode; model = $Model; status = $status
-    seconds = [int]((Get-Date) - $start).TotalSeconds; session = $sid; out = $Out
+    seconds = [int]((Get-Date) - $start).TotalSeconds; session = $sid; out = $Out; effort_reason = $EffortReason
     tokens_in = $j.usage.input_tokens; tokens_out = $j.usage.output_tokens; tokens_think = $j.usage.thinking_tokens }
   Add-Content -Encoding utf8 -LiteralPath (Join-Path $dir 'ledger.jsonl') -Value ($rec | ConvertTo-Json -Compress)
 } catch { }
