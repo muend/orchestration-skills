@@ -4,14 +4,15 @@ A skill set for **Claude Code** that turns one Claude session into an orchestrat
 
 - **Claude sub-agents**: Fable (hardest roles), Opus, Sonnet and Haiku tiers, through the Agent tool.
 - **OpenAI Codex CLI**: the GPT-6.x family. This lane also handles **image generation**, which Claude can't do.
-- **Google Gemini**: Gemini 4 Argon (deep research) and 3.8 Flash, through the Antigravity CLI `agy`.
+- **Google Gemini**: Gemini 4 Neon (deep research, huge-context digests), Gemini 4 Hydrogen (web facts, fact-checking) and
+  Gemini Helium (execution), through the Antigravity CLI `agy`.
 
 **Subscription models only.** Every lane runs on a signed-in account: Claude Code, ChatGPT Plus/Pro (Codex) and
 Google AI Pro (Antigravity). Nothing uses a pay-per-token API key.
 
 **Who it's for:** Claude Code users on Windows who also have a ChatGPT Plus/Pro (Codex) and/or Google AI Pro (Antigravity) sign-in.
 
-The main session plans, writes briefs, makes the hard calls and writes the final synthesis. Each piece of work goes to the cheapest lane that can carry it, or to the family that is best at it.
+The main session does the work itself unless handing it off clearly pays: large independent parts, bulk work, something Claude can't do, or a genuinely independent opinion. When it does pay, the main session keeps the plan, the briefs, the hard calls and the final synthesis, and each piece goes to the cheapest lane that can carry it, or to the family that is best at it.
 
 ## Contents
 
@@ -23,8 +24,9 @@ skills/
                    codex-watch.py: read-only live view of running lanes + 5-hour/weekly limit
                    image-profiles.json: role presets for images (photoreal, illustration, icon, ui-asset, text-heavy)
   codex-image/     detailed art-direction brief template for image generation via gpt-6.2-sol
-  gemini/          bridge to Gemini via `agy` (modes: deepresearch, research, digest, opinion, ask, task, bulk)
+  gemini/          bridge to Gemini via `agy` (modes: deepresearch, factcheck, research, digest, opinion, ask, task, bulk)
                    (shared evidence packs, quota status, cost ledger)
+                   readonly-settings.json: keeps the read-only modes from writing
   orchestration/scripts/ledger.py   cost per model/mode from ~/.claude/orchestration/ledger.jsonl
 agents/
   apex-worker.md     Fable  – hardest roles: critical architecture, problems that failed on Opus, adjudication
@@ -45,13 +47,13 @@ install.ps1        installs skills and agents into ~/.claude (copy, or -Link for
 | Medium-high implementation / debugging | `deep-worker` (Opus) |
 | Scoped edits, lookups | `scoped-worker` (Sonnet) |
 | Wide reading → conclusion | `researcher` (Sonnet) or Gemini `digest` |
-| Verify a delegate's claim | `verifier` (Sonnet) |
+| Verify a delegate's claim | main Claude session; `verifier` (Sonnet) when the check is itself a large job |
 | Bulk mechanical data work | `bulk-processor` (Haiku) or `gpt-6-luna` |
 | **Images: generate or edit** | `gpt-6.2-sol` via `codex-image`, plus a role profile |
-| **Deep research → cited report** | Gemini 4 Argon (`gemini -Mode deepresearch`) |
-| Hardest GPT-side judgment (security, architecture, strategy) | scout → `gpt-6.2-astra` judge (`codex -Mode judge -Pack`): strongest, limit-expensive, one lane at a time |
-| GPT-side execution, scouting | `gpt-6.2-sol` (`codex -Mode task` / `scout`): near-Astra coding at ~1/5 the cost |
-| Second opinion | `gpt-6.2-astra` (`codex -Mode opinion`) |
+| **Deep research → cited report** | Gemini 4 Neon (`gemini -Mode deepresearch`), then Gemini 4 Hydrogen (`-Mode factcheck`) |
+| Hardest GPT-side judgment (security, architecture, strategy) | scout → `gpt-6.3-astra` judge (`codex -Mode judge -Pack`): strongest, limit-expensive, one lane at a time |
+| GPT-side execution, scouting | `gpt-6.2-sol` (`codex -Mode task` / `scout`): the everyday model, at about a quarter of Astra's token price |
+| Second opinion | `gpt-6.3-astra` (`codex -Mode opinion`) |
 | Current web facts with sources | Gemini `research` |
 | Third opinion / multi-model consensus | Gemini `opinion` + astra in parallel |
 
@@ -71,8 +73,8 @@ context. The skill set is built around that:
 - **Ledger.** Both bridges append one line per run to `~/.claude/orchestration/ledger.jsonl`;
   `python skills/orchestration/scripts/ledger.py` shows cost per model and mode. `codex-watch.py` shows running lanes and
   the live limit.
-- **Mandatory "Obstacles / not verified" ending** on judgment and execution answers (GPT-6.2 Astra's system card notes it
-  omits known obstacles more often).
+- **Mandatory "Obstacles / not verified" ending** on judgment and execution answers (GPT-6.3 Astra's system card notes
+  that it still omits known obstacles and is more likely to proceed without asking for permission).
 
 ## Requirements
 
@@ -93,7 +95,9 @@ pwsh -File install.ps1          # copy into ~/.claude/skills and ~/.claude/agent
 pwsh -File install.ps1 -Link    # or symlink, so `git pull` updates them (may need Developer Mode on Windows)
 ```
 
-Then start a new Claude Code session. The agents are loaded when a session starts.
+The installer replaces the installed copy of each skill and agent, so bring local edits back into this repo first.
+
+Then start a new Claude Code session. The agents are loaded when a session starts, each with its own model and effort level.
 
 ## Using the bridges directly
 

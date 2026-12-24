@@ -27,7 +27,7 @@ param(
   [string]$Mode = 'ask',
   [string]$Prompt,
   [string]$PromptFile,
-  [string]$Model,                       # örn. gpt-6.2-sol | gpt-6.2-astra | gpt-6.1-terra | gpt-6-luna (6.2-luna/terra yok) ; boşsa config varsayılanı
+  [string]$Model,                       # örn. gpt-6.2-sol | gpt-6.3-astra | gpt-6.1-terra | gpt-6-luna (6.2-luna/terra yok) ; boşsa config varsayılanı
   [ValidateSet('', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra')]  # kullanıcı kuralı: medium/high; xhigh+ yalnız zorunluysa
   [string]$Effort = '',
   [string]$Cd,                          # çalışma klasörü (task/review); boşsa geçerli klasör
@@ -78,7 +78,11 @@ function Get-CodexLimit {
   if (-not $files.Count) { $files = Get-ChildItem $root -Recurse -Filter 'rollout-*.jsonl' -File | Sort-Object { $_.FullName } -Descending | Select-Object -First 3 }
   $best = $null; $bestTs = [datetime]::MinValue
   foreach ($f in $files) {
-    $tail = @(Get-Content -LiteralPath $f.FullName -Tail 400 -Encoding utf8 -ErrorAction SilentlyContinue)
+    # Get-Content -Tail, MB'lık satırlarda (görsel içeren oturumlar) saatlerce takılıyor; dosyayı bütün okuyup sonunu al.
+    $tail = try {
+      $fs = [IO.FileStream]::new($f.FullName, 'Open', 'Read', 'ReadWrite')
+      try { @(([IO.StreamReader]::new($fs, [Text.Encoding]::UTF8)).ReadToEnd() -split "`n" | Select-Object -Last 400) } finally { $fs.Dispose() }
+    } catch { @() }
     for ($i = $tail.Count - 1; $i -ge 0; $i--) {
       if ($tail[$i] -notlike '*"rate_limits"*') { continue }
       try { $e = $tail[$i] | ConvertFrom-Json -ErrorAction Stop } catch { continue }
@@ -123,11 +127,11 @@ if ($Mode -eq 'image') {
 
 # --- mod başına varsayılan lane (orchestration politikası) -------------------
 #   execution/image -> gpt-6.2-sol (brief'i harfiyen uygular)
-#   opinion         -> gpt-6.2-astra (peer / farklı açı)
+#   opinion         -> gpt-6.3-astra (peer / farklı açı)
 #   bulk            -> gpt-6-luna  (ucuz, mekanik toplu iş)
 #   scout           -> gpt-6.2-sol   (geniş okuma -> kanıt paketi; yargı yok)
-#   judge           -> gpt-6.2-astra (yalnız kanıt paketi üzerinden en zor yargı)
-$laneModel  = @{ ask = 'gpt-6.2-sol'; scout = 'gpt-6.2-sol'; judge = 'gpt-6.2-astra'; task = 'gpt-6.2-sol'; image = 'gpt-6.2-sol'; review = 'gpt-6.2-sol'; opinion = 'gpt-6.2-astra'; bulk = 'gpt-6-luna' }
+#   judge           -> gpt-6.3-astra (yalnız kanıt paketi üzerinden en zor yargı)
+$laneModel  = @{ ask = 'gpt-6.2-sol'; scout = 'gpt-6.2-sol'; judge = 'gpt-6.3-astra'; task = 'gpt-6.2-sol'; image = 'gpt-6.2-sol'; review = 'gpt-6.2-sol'; opinion = 'gpt-6.3-astra'; bulk = 'gpt-6-luna' }
 $laneEffort = @{ ask = 'medium'; scout = 'medium'; judge = 'high'; task = 'medium'; image = 'high'; review = 'high'; opinion = 'high'; bulk = 'low' }
 if (-not $Model)  { $Model  = $laneModel[$Mode] }
 if (-not $Effort) { $Effort = $laneEffort[$Mode] }
@@ -141,7 +145,7 @@ if ($Pack -and -not $Session) {
   $Prompt = "$Prompt`n`n===== EVIDENCE PACK (prepared by a scout lane; path:line excerpts) =====`n$($packText -join "`n`n")`n===== END EVIDENCE PACK ====="
 }
 
-# Yargı/yürütme cevaplarının sonu: GPT-6.2 Astra bilinen engelleri daha sık atlıyor (system card) -> açık bölüm zorunlu.
+# Yargı/yürütme cevaplarının sonu: GPT-6.x Astra bilinen engelleri bazen atlıyor (system card) -> açık bölüm zorunlu.
 $footer = @"
 
 Before you finish, verify that your answer fully covers what was asked. End your final answer with two short sections:

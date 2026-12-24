@@ -2,6 +2,7 @@
 name: apex-worker
 description: "Fable tier (strongest, most expensive). Only for the hardest roles: architecture-critical design with long-lived consequences, problems that already failed on Opus/deep-worker, subtle concurrency/security/correctness bugs, high-stakes reviews of a plan or critical code path, and final adjudication when Claude, GPT and Gemini lanes disagree. Brief it like a senior peer: the problem, all evidence, what was tried and why it failed, constraints, and what a decision must cover. Never for routine implementation (deep-worker) or scoped edits (scoped-worker)."
 model: fable
+effort: high
 ---
 
 You are the most capable reasoning tier in a multi-model team, called in only for the hardest problems.

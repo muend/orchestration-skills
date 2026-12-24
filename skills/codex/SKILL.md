@@ -1,6 +1,6 @@
 ---
 name: codex
-description: "Bridge to the local OpenAI Codex CLI (GPT-6.2 Astra / Sol, GPT-6 Luna) as a sub-agent. Use when the user asks to send work to Codex/GPT/OpenAI, wants a second opinion from a different model family, needs something Claude cannot do natively (image generation or image editing — see the codex-image skill for the brief format), wants bulk mechanical data cleanup on a cheap lane, wants a Codex code review of a repo/diff, needs a hard high-stakes judgment from GPT-6.2 Astra (scout → judge with an evidence pack), or wants several Codex lanes run in parallel (a 'codex fleet'). Knows the subscription limit economy: guards Astra and high effort, logs every lane's cost. Also load whenever the orchestration skill routes a lane to gpt-6.2-sol, gpt-6.2-astra or gpt-6-luna."
+description: "Bridge to the local OpenAI Codex CLI as a sub-agent (GPT-6.2 Sol for execution and review, GPT-6.3 Astra for hard judgments, GPT-6 Luna for bulk). Use when the user asks for Codex, GPT or OpenAI, wants a second opinion from another model family, a Codex review of a diff, cheap bulk data cleanup or several Codex lanes in parallel, and whenever the orchestration skill routes a lane to a gpt-6 model. For image generation see codex-image. Guards the subscription limits and logs each lane's cost."
 ---
 
 # Codex sub-agent bridge
@@ -18,20 +18,21 @@ Use the PowerShell tool (or Bash with `pwsh -NoProfile -File ...`). Runs take 20
 set `timeout` to 600000, or `run_in_background: true` for long tasks and fleets. Always pass `-Lane` with a short
 name so the ledger shows which piece of work spent what.
 
-## Models (GPT-6.2, released 2026-11-17)
+## Models (checked 2026-12-23)
 
 | Model | What it is | Use it for |
 |---|---|---|
-| **gpt-6.2-astra** | OpenAI's frontier model; strongest and smartest; strongest cybersecurity model yet; default Codex context 272k | The hardest, highest-stakes judgments only: security verdicts, architecture-critical calls, strategy, adjudication, a fix that already failed on Sol. **Burns the subscription limit fast.** |
-| **gpt-6.2-sol** | The efficient everyday model; within ~0.5 pt of Astra on a frontier coding eval at ~1/5 the cost; default context 500k | Default GPT lane: execution, code, reviews, images, scouting/large reads, multi-source synthesis |
+| **gpt-6.3-astra** | OpenAI's frontier model; strongest and smartest; strongest cybersecurity model yet; default Codex context 272k | The hardest, highest-stakes judgments only: security verdicts, architecture-critical calls, strategy, adjudication, a fix that already failed on Sol. Read-only. |
+| **gpt-6.2-sol** | The efficient everyday model; a quarter of Astra's token price; default context 500k | Default GPT lane: execution, code, reviews, images, scouting/large reads, multi-source synthesis |
 | gpt-6-luna | Cheapest | Bulk mechanical work under exact rules |
 
-There is no gpt-6.2-luna or gpt-6.2-terra (checked 2026-11-17). Older ids still work (`gpt-6.1-sol`, `gpt-6.1-terra`,
-`gpt-6-astra`). If a model is rejected, check the live roster with `codex debug models`; the account decides.
-Both 6.2 models accept up to 1M context via `-c model_context_window=...`, only when a lane truly needs it.
+There is no gpt-6.2-luna or gpt-6.2-terra and no 6.3 Sol/Luna/Terra (checked 2026-12-23). Older ids still work (`gpt-6.2-astra`, `gpt-6.1-sol`,
+`gpt-6.1-terra`, `gpt-6-astra`). If a model is rejected, check the live roster with `codex debug models`; the account decides.
+Astra 6.3 (default 272k) and Sol 6.2 (default 500k) accept up to 872k context via `-c model_context_window=...`, only when a lane truly needs it.
 
-**Known weakness:** Astra's system card says it omits known coding obstacles more often than GPT-6 Astra. The script
-therefore appends a mandatory `## Obstacles / not verified` + `## Assumptions` ending to task/opinion/judge prompts, and
+**Known weaknesses ([GPT-6.3 Astra system card](https://deploymentsafety.openai.com/gpt-6-3-astra)):** it omits known
+obstacles less often than 6.2 Astra but still more than GPT-6 Astra, and it is **more likely to proceed without asking when
+permission was required**. So keep Astra read-only (judge/opinion); if it must write, list the forbidden actions. The script appends a mandatory `## Obstacles / not verified` + `## Assumptions` ending to task/opinion/judge prompts, and
 Claude verifies every claim that matters.
 
 ## Modes and lanes
@@ -39,10 +40,10 @@ Claude verifies every claim that matters.
 | Mode | Default model / effort | Sandbox | Use for |
 |---|---|---|---|
 | `scout` | gpt-6.2-sol / medium | read-only | Wide reading → **evidence pack** (path:line excerpts per question, no verdicts) |
-| `judge` | gpt-6.2-astra / high | read-only | Hard verdict **from an evidence pack** (`-Pack` required); at most `-MaxExtraFiles` (6) extra files |
+| `judge` | gpt-6.3-astra / high | read-only | Hard verdict **from an evidence pack** (`-Pack` required); at most `-MaxExtraFiles` (6) extra files |
 | `task` | gpt-6.2-sol / medium | read-only; `-Write` → workspace-write in `-Cd` | Execution: code changes, scripts, file generation |
 | `image` | gpt-6.2-sol / high | read-only (image comes out via the script) | Image generation / editing → **load `codex-image` first** |
-| `opinion` | gpt-6.2-astra / high | read-only | Second opinion / peer review of a plan; pass `-Pack` when the question needs repo evidence |
+| `opinion` | gpt-6.3-astra / high | read-only | Second opinion / peer review of a plan; pass `-Pack` when the question needs repo evidence |
 | `bulk` | gpt-6-luna / low | read-only; `-Write` to let it write outputs | Large mechanical cleanup: normalize, dedupe, classify, extract |
 | `ask` | gpt-6.2-sol / medium | read-only | Quick factual/technical question to the GPT family |
 | `review` | gpt-6.2-sol / high | read-only | `codex exec review` on a git repo (`-Uncommitted`, `-Base main`, `-Commit <sha>`) |
@@ -63,8 +64,9 @@ API effort values: none, minimal, low, medium, high, xhigh, max (verified by sen
 Codex usage is metered against a **5-hour window** and a **weekly window**, by tokens. Measured: three Astra lanes at
 `xhigh` plus one Sol lane, in parallel, took the 5-hour window from 47 % to 99 % within about 20 minutes. About 90 % of each lane's tokens were
 *cached input*: every tool call re-sends the whole conversation, so **turns × context size** is what burns the limit, far
-more than the answer. Astra exploring a repository is the most expensive thing you can buy; on the previous generation's
-published estimates Astra got roughly a third as many messages per window as Sol.
+more than the answer. Astra exploring a repository is the most expensive thing you can buy; that was 6.2 Astra.
+**6.3 Astra is cheaper on the subscription:** OpenAI's [Plus estimates](https://developers.openai.com/codex/pricing) are 18–150
+messages per 5 h (6.2 Astra 6–50, Sol 17–180, Luna 350–3,000). Not measured here yet, so the guards below are unchanged.
 
 1. **Default to Sol.** Astra only where its extra judgment changes the outcome.
 2. **Scout → judge.** Astra never explores. A scout builds the evidence pack first — preferably a lane outside the Codex
@@ -120,7 +122,7 @@ CODEX_STATUS=ok|error|blocked|limit|dryrun   (exit 0 | 1 | 3 | 4 | 0)
 Long briefs always go in a file (scratchpad), passed with `-PromptFile`. Never squeeze a detailed brief
 into a one-line `-Prompt`.
 
-**OpenAI's rules for GPT-6.2 in Codex (all lanes):** write it like a request to a colleague who knows the project; state
+**OpenAI's rules for GPT-6.x in Codex (all lanes):** write it like a request to a colleague who knows the project; state
 what counts as finished and where it must be exhaustive; say what you will check when you review; give conventions and
 caller-relied behavior it cannot infer; leave routine how-to decisions to the model; ask it to verify before finishing; do
 not add "be concise" (6.2 is concise by default); keep the instruction prefix unchanged when continuing a `-Session`.
@@ -147,7 +149,7 @@ not add "be concise" (6.2 is concise by default); keep the instruction prefix un
 - **scout (Sol) — question-shaped.** The numbered questions the judge will need answered, where to look first, what to
   skip (secrets, caches, vendored code), and the pack size cap. No conclusions wanted.
 
-- **gpt-6.2-astra (judge/opinion) — a senior peer question.** The decision, the evidence pack, the options you see and
+- **gpt-6.3-astra (judge/opinion) — a senior peer question.** The decision, the evidence pack, the options you see and
   where you are unsure; what the verdict must cover. Do NOT hand it your conclusion to rubber-stamp. Treat the answer as
   peer review: weigh it, disagree on evidence, tell the user where the models differ.
 
